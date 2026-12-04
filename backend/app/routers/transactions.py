@@ -142,6 +142,15 @@ def list_transactions(
     return TransactionPage(items=items, total=total, limit=limit, offset=offset)
 
 
+def _csv_safe(value: str | None) -> str:
+    """Neutralize spreadsheet formula prefixes (=, +, -, @, tab, CR) on CSV export."""
+    if not value:
+        return ""
+    if value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{value}"
+    return value
+
+
 @router.get("/export")
 def export_transactions_csv(
     user: CurrentUser,
@@ -185,11 +194,11 @@ def export_transactions_csv(
             tx.id,
             tx.occurred_at.strftime("%Y-%m-%d %H:%M:%S") if tx.occurred_at else "",
             f"{float(tx.amount):.2f}",
-            cat_name or "Uncategorized",
-            tx.merchant or "",
-            tx.note or "",
-            tx.source,
-            tx.slip_ref or "",
+            _csv_safe(cat_name or "Uncategorized"),
+            _csv_safe(tx.merchant),
+            _csv_safe(tx.note),
+            _csv_safe(tx.source),
+            _csv_safe(tx.slip_ref),
         ])
 
     filename = f"transactions_{month}.csv" if month else "transactions.csv"

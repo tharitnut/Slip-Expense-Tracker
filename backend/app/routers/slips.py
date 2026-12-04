@@ -26,8 +26,8 @@ async def parse_slip(
             detail="Unsupported media type. Only JPEG, PNG, and WebP images are supported.",
         )
 
-    # 2. Read in-memory and validate size
-    content = await file.read()
+    # 2. Read in-memory up to limit + 1 byte and validate size
+    content = await file.read(MAX_FILE_SIZE + 1)
     if len(content) == 0:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -53,11 +53,11 @@ async def parse_slip(
     # 4. Extract text in-memory via OCR (no disk write, no logging of raw text for privacy)
     try:
         raw_text = extract_text(content)
-    except Exception as e:
-        # In case OCR engine fails or binary missing
+    except Exception:
+        # In case OCR engine fails or binary missing — never expose internal exception details
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"OCR processing failed: {str(e)}",
+            detail="OCR processing failed. Please try again.",
         )
 
     # 5. Parse slip fields and return draft

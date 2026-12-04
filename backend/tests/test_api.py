@@ -412,3 +412,54 @@ def test_cors_origins_normalizes_trailing_slashes():
     assert s.cors_origin_list == ["https://app.vercel.app", "http://localhost:3000"]
 
 
+def test_csv_export_escapes_formula_injection(client, auth):
+    r = client.post(
+        "/transactions",
+        json=make_tx(merchant="=CMD('calc')", note="+1+1", slip_ref="@ref"),
+        headers=auth,
+    )
+    assert r.status_code == 201
+
+    csv_resp = client.get("/transactions/export", headers=auth)
+    assert csv_resp.status_code == 200
+    body = csv_resp.text
+    assert "'=CMD('calc')" in body
+    assert "'+1+1" in body
+    assert "'@ref" in body
+
+
+def test_parse_slip_hides_internal_ocr_exception(client, auth, monkeypatch):
+    import io
+    from PIL import Image
+    from app.routers import slips as slips_router
+
+    buf = io.BytesIO()
+    Image.new("RGB", (10, 10), color="white").save(buf, format="PNG")
+    buf.seek(0)
+
+    def boom(_content: bytes) -> str:
+        raise RuntimeError("secret /usr/local/bin/tesseract failure")
+
+    monkeypatch.setattr(slips_router, "extract_text", boom)
+    res = client.post(
+        "/slips/parse",
+        files={"file": ("slip.png", buf, "image/png")},
+        headers=auth,
+    )
+    assert res.status_code == 500
+    detail = res.json()["detail"]
+    assert "tesseract" not in detail.lower()
+    assert detail == "OCR processing failed. Please try again."
+
+
+def test_parse_slip_rejects_oversized_upload(client, auth):
+    oversized = b"0" * (5 * 1024 * 1024 + 10)
+    res = client.post(
+        "/slips/parse",
+        files={"file": ("big.png", oversized, "image/png")},
+        headers=auth,
+    )
+    assert res.status_code == 413
+
+
+
